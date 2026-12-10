@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Городской Полет</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;user-select:none;-webkit-user-select:none}
+html,body{width:100%;height:100%;overflow:hidden;background:#090d16;color:#fff;font-family:sans-serif;touch-action:manipulation}
+.wrap{position:fixed;inset:0;width:100vw;height:100dvh;overflow:hidden}
+canvas{display:block;width:100%;height:100%}
+.hud{position:absolute;top:15px;left:0;width:100%;display:flex;justify-content:space-between;padding:0 20px;pointer-events:none;z-index:5}
+.sc{font-size:32px;font-weight:bold;text-shadow:0 2px 6px #000}
+.hi{font-size:16px;background:rgba(15,23,42,.75);padding:6px 14px;border-radius:16px;align-self:center}
+.menu{position:absolute;inset:0;background:rgba(15,23,42,.85);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:20px;z-index:10;text-align:center}
+.hide{display:none!important}
+h1{font-size:28px;color:#38bdf8;margin-bottom:6px}
+.sub{font-size:15px;color:#cbd5e1;margin-bottom:18px}
+.lbl{font-size:12px;color:#94a3b8;margin-bottom:8px;text-transform:uppercase}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:18px;width:100%;max-width:300px}
+.row{display:flex;gap:10px;margin-bottom:20px}
+.opt{background:#1e293b;border:2px solid #334155;color:#fff;padding:12px;border-radius:12px;font-size:15px;font-weight:bold}
+.opt.on{border-color:#38bdf8;background:#0284c7}
+.opt.lock{opacity:.55;border-color:#475569;color:#94a3b8}
+.play{background:#4ade80;color:#0f172a;border:none;padding:16px 44px;font-size:20px;font-weight:bold;border-radius:14px;margin-top:8px}
+</style>
+</head>
+<body>
+<div class="wrap" id="wrap">
+  <canvas id="cv"></canvas>
+  <div class="hud"><div class="sc" id="sc">0</div><div class="hi">Рекорд: <b id="hi">0</b></div></div>
+  <div class="menu" id="menu">
+    <h1 id="ttl">ГОРОДСКОЙ ПОЛЕТ</h1>
+    <div class="sub" id="sub">Тапай по экрану, чтобы лететь</div>
+    <div class="lbl">Выбери птицу</div>
+    <div class="grid">
+      <button type="button" class="opt on" id="b_pigeon">🕊️ Голубь</button>
+      <button type="button" class="opt lock" id="b_duck">🔒 10 очков</button>
+      <button type="button" class="opt lock" id="b_rooster">🔒 50 очков</button>
+      <button type="button" class="opt lock" id="b_white">🔒 100 очков</button>
+    </div>
+    <div class="lbl">Время суток</div>
+    <div class="row">
+      <button type="button" class="opt on" id="t_day">☀️ День</button>
+      <button type="button" class="opt" id="t_night">🌙 Ночь</button>
+    </div>
+    <button type="button" class="play" id="playBtn">ЛЕТЕТЬ</button>
+  </div>
+</div>
+<script>
+const cv=document.getElementById('cv'),ctx=cv.getContext('2d'),scEl=document.getElementById('sc'),hiEl=document.getElementById('hi'),menu=document.getElementById('menu'),ttl=document.getElementById('ttl'),sub=document.getElementById('sub');
+const reqs={pigeon:0,duck:10,rooster:50,white:100},names={pigeon:'🕊️ Голубь',duck:'🦆 Утка',rooster:'🐓 Петух',white:'🕊️ Белый'};
+let birdType='pigeon',isNight=false,state='menu',score=0,best=0,frames=0,W=360,H=640,houses=[],bg=[],stars=[];
+function resize(){
+  H=640;W=Math.max(320,Math.round(H*(window.innerWidth/window.innerHeight)));
+  cv.width=W;cv.height=H;stars=[];bg=[];
+  for(let i=0;i<40;i++)stars.push({x:Math.random()*W,y:Math.random()*(H-200),r:1.5});
+  for(let i=0;i<Math.ceil(W/60)+2;i++)bg.push({x:i*65,w:60,h:130+Math.random()*160});
+}
+window.addEventListener('resize',resize);resize();
+try{best=Number(localStorage.getItem('cb_hi'))||0}catch(e){}
+hiEl.textContent=best;
+function checkUnl(){
+  ['duck','rooster','white'].forEach(k=>{
+    const el=document.getElementById('b_'+k);
+    if(best>=reqs[k]){el.textContent=names[k];el.classList.remove('lock')}
+    else{el.textContent='🔒 '+reqs[k]+' очков';el.classList.add('lock')}
+  });
+}
+checkUnl();
+const bird={x:Math.round(W*.24),y:300,vy:0,g:.4,jump:-7.2,rot:0};
+function setBird(t){
+  if(best<reqs[t]){sub.textContent='Нужно набрать '+reqs[t]+' очков!';return}
+  birdType=t;['pigeon','duck','rooster','white'].forEach(k=>document.getElementById('b_'+k).classList.toggle('on',k===t));
+}
+function setTime(n){isNight=n;document.getElementById('t_day').classList.toggle('on',!n);document.getElementById('t_night').classList.toggle('on',n)}
+['pigeon','duck','rooster','white'].forEach(k=>document.getElementById('b_'+k).onclick=()=>setBird(k));
+document.getElementById('t_day').onclick=()=>setTime(false);
+document.getElementById('t_night').onclick=()=>setTime(true);
+document.getElementById('playBtn').onclick=()=>{bird.x=Math.round(W*.24);bird.y=H/2;bird.vy=0;bird.rot=0;houses=[];score=0;frames=0;scEl.textContent=0;state='play';menu.classList.add('hide')};
+function flap(){if(state==='play')bird.vy=bird.jump}
+document.getElementById('wrap').addEventListener('touchstart',e=>{if(state==='play'){e.preventDefault();flap()}},{passive:false});
+document.getElementById('wrap').addEventListener('mousedown',()=>{if(state==='play')flap()});
+function saveBest(v){if(v>best){best=v;hiEl.textContent=best;try{localStorage.setItem('cb_hi',best)}catch(e){}checkUnl()}}
+function over(){state='over';saveBest(score);ttl.textContent='ВРЕЗАЛСЯ В КРЫШУ!';ttl.style.color='#f43f5e';sub.textContent='Счет: '+score;menu.classList.remove('hide')}
+function mkWin(h){let m=[];for(let wy=18;wy<h-22;wy+=24){let r=[];for(let c=0;c<3;c++)r.push(Math.random()>.35);m.push(r)}return m}
+function update(){
+  if(state!=='play')return;
+  frames++;bird.vy+=bird.g;bird.y+=bird.vy;bird.rot=Math.min(1,Math.max(-.4,bird.vy*.08));
+  if(bird.y+12>=H-30||bird.y-12<=0){over();return}
+  bg.forEach(b=>{b.x-=.7;if(b.x+b.w<0){b.x=W;b.h=130+Math.random()*160}});
+  if(frames%105===0){
+    const gap=155,topH=Math.floor(Math.random()*(H-255))+70,botH=(H-30)-(topH+gap);
+    houses.push({x:W,w:64,topH,botY:topH+gap,ok:false,tW:mkWin(topH),bW:mkWin(botH)});
+  }
+  for(let i=houses.length-1;i>=0;i--){
+    let h=houses[i];h.x-=2.6;
+    if(bird.x+11>h.x&&bird.x-11<h.x+h.w&&(bird.y-9<h.topH||bird.y+9>h.botY)){over();return}
+    if(!h.ok&&h.x+h.w<bird.x){h.ok=true;score++;scEl.textContent=score;saveBest(score)}
+    if(h.x+h.w<-20)houses.splice(i,1);
+  }
+}
+function drawH(x,y,w,h,top,wm){
+  ctx.fillStyle=isNight?'#1e293b':'#64748b';ctx.fillRect(x,y,w,h);
+  for(let r=0;r<wm.length;r++){
+    let wy=y+18+r*24;
+    for(let c=0;c<3;c++){ctx.fillStyle=(isNight&&wm[r][c])?'#fde047':(isNight?'#0f172a':'#bae6fd');ctx.fillRect(x+9+c*18,wy,10,14)}
+  }
+  ctx.fillStyle=isNight?'#7f1d1d':'#b91c1c';
+  if(top)ctx.fillRect(x-4,y+h-14,w+8,14);
+  else{ctx.fillRect(x-4,y,w+8,14);ctx.fillStyle='#334155';ctx.fillRect(x+12,y-12,10,12)}
+}
+function drawB(){
+  ctx.save();ctx.translate(bird.x,bird.y);ctx.rotate(bird.rot);
+  const wy=Math.sin(frames*.35)*5;
+  if(birdType==='pigeon'){
+    ctx.fillStyle='#94a3b8';ctx.beginPath();ctx.ellipse(0,0,17,12,0,0,7);ctx.fill();
+    ctx.fillStyle='#10b981';ctx.beginPath();ctx.arc(8,-4,7,0,7);ctx.fill();
+    ctx.fillStyle='#cbd5e1';ctx.beginPath();ctx.arc(11,-6,8,0,7);ctx.fill();
+    ctx.fillStyle='#f59e0b';ctx.beginPath();ctx.moveTo(18,-7);ctx.lineTo(25,-4);ctx.lineTo(18,-2);ctx.fill();
+    ctx.fillStyle='#475569';ctx.beginPath();ctx.ellipse(-2,wy,10,6,-.2,0,7);ctx.fill();
+  }else if(birdType==='white'){
+    ctx.fillStyle='#f8fafc';ctx.beginPath();ctx.ellipse(0,0,17,12,0,0,7);ctx.fill();
+    ctx.fillStyle='#fde047';ctx.beginPath();ctx.arc(8,-4,7,0,7);ctx.fill();
+    ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(11,-6,8,0,7);ctx.fill();
+    ctx.fillStyle='#fb923c';ctx.beginPath();ctx.moveTo(18,-7);ctx.lineTo(25,-4);ctx.lineTo(18,-2);ctx.fill();
+    ctx.fillStyle='#e2e8f0';ctx.beginPath();ctx.ellipse(-2,wy,10,6,-.2,0,7);ctx.fill();
+  }else if(birdType==='rooster'){
+    ctx.fillStyle='#065f46';ctx.beginPath();ctx.arc(-16,-6,9,0,7);ctx.fill();
+    ctx.fillStyle='#d97706';ctx.beginPath();ctx.ellipse(0,1,17,13,0,0,7);ctx.fill();
+    ctx.fillStyle='#f59e0b';ctx.beginPath();ctx.arc(11,-6,8,0,7);ctx.fill();
+    ctx.fillStyle='#ef4444';ctx.beginPath();ctx.arc(10,-15,5,0,7);ctx.fill();ctx.beginPath();ctx.arc(14,1,4,0,7);ctx.fill();
+    ctx.fillStyle='#fde047';ctx.beginPath();ctx.moveTo(18,-7);ctx.lineTo(26,-4);ctx.lineTo(18,-1);ctx.fill();
+    ctx.fillStyle='#92400e';ctx.beginPath();ctx.ellipse(-2,wy,10,6,0,0,7);ctx.fill();
+  }else{
+    ctx.fillStyle='#a16207';ctx.beginPath();ctx.ellipse(0,1,18,12,0,0,7);ctx.fill();
+    ctx.fillStyle='#15803d';ctx.beginPath();ctx.arc(11,-6,8,0,7);ctx.fill();
+    ctx.fillStyle='#fff';ctx.fillRect(6,-1,10,3);
+    ctx.fillStyle='#f97316';ctx.beginPath();ctx.ellipse(21,-4,8,4,0,0,7);ctx.fill();
+    ctx.fillStyle='#713f12';ctx.beginPath();ctx.ellipse(-2,wy,11,6,0,0,7);ctx.fill();
+  }
+  ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(13,-7,3,0,7);ctx.fill();
+  ctx.fillStyle='#000';ctx.beginPath();ctx.arc(14,-7,1.5,0,7);ctx.fill();
+  ctx.restore();
+}
+function draw(){
+  ctx.fillStyle=isNight?'#090d16':'#38bdf8';ctx.fillRect(0,0,W,H);
+  if(isNight){
+    ctx.fillStyle='#fff';stars.forEach(s=>{ctx.beginPath();ctx.arc(s.x,s.y,s.r,0,7);ctx.fill()});
+    ctx.fillStyle='#fef08a';ctx.beginPath();ctx.arc(W-70,80,24,0,7);ctx.fill();
+  }else{
+    ctx.fillStyle='#fde047';ctx.beginPath();ctx.arc(W-70,80,28,0,7);ctx.fill();
+    ctx.fillStyle='rgba(255,255,255,.7)';ctx.beginPath();ctx.arc(90,90,20,0,7);ctx.arc(110,85,25,0,7);ctx.arc(135,92,18,0,7);ctx.fill();
+  }
+  bg.forEach(b=>{ctx.fillStyle=isNight?'#111827':'#7dd3fc';ctx.fillRect(b.x,H-30-b.h,b.w,b.h)});
+  houses.forEach(h=>{drawH(h.x,0,h.w,h.topH,true,h.tW);drawH(h.x,h.botY,h.w,(H-30)-h.botY,false,h.bW)});
+  ctx.fillStyle=isNight?'#020617':'#334155';ctx.fillRect(0,H-30,W,30);
+  ctx.fillStyle='#4ade80';ctx.fillRect(0,H-30,W,5);
+  drawB();
+}
+function loop(){update();draw();requestAnimationFrame(loop)}
+loop();
+</script>
+</body>
+</html>
